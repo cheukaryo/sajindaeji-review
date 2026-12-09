@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>사진대지 검토</title>
+<meta name="claude:search" content="공사현황 엑셀의 세대별 설치내역과 조명기구 교체공사 사진대지 PDF를 브라우저에서 대조하는 검토 도구. 파일을 끌어다 놓으면 수량·합계 불일치, 사진대지 누락, 사진 누락과 중복, 상태 표기를 동·호별로 정리하고 호수판 사진을 모아 보여준다. 철제 패널 같은 회색 바탕에 빨간 경고색을 쓴 관제판 형태.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+/* VOICE: 현장 검측표처럼 담담하고 정확하게. 결론(확인 필요 건수)이 먼저.
+   IDEA: 관제판 — 강판 패널 위 큰 계기 하나, 옆으로 긴 상태 띠들.
+   PICTURE: 작업 도구 자체(파일 투입구 → 진행 계기 → 확인 목록)가 그림.
+   COLOUR/TYPE: 강판 #d5dbe0, 검정, 흰색, 경보 빨강 #e8251a / 밤 #16191c. Inter Tight 숫자 + Noto Sans KR.
+   LAYOUT: 왼쪽 큰 계기(40%), 오른쪽 투입구·옵션 띠. 600px 아래에서는 세로로. */
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#ffffff,#1f2327);--ink:light-dark(#0b0c0d,#eef1f3);--mute:light-dark(#4d565e,#9aa4ad);--line:light-dark(#b5bec6,#363c42);--red:#e8251a;--ok:light-dark(#1d6b3a,#5fd08a);--soft:light-dark(#eef1f3,#262b30)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+.num{font-family:"Inter Tight","Noto Sans KR",sans-serif;font-variant-numeric:tabular-nums}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+button{font:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header.band{padding-bottom:0}
+h1{font:700 clamp(30px,4vw,44px)/1.05 "Inter Tight","Noto Sans KR",sans-serif;margin:0 0 6px;text-wrap:balance;letter-spacing:-.01em}
+.lede{margin:0;color:var(--mute);max-width:70ch}
+</style>
+<header class="band"><div class="wrap">
+  <h1>사진대지 검토</h1>
+  <p class="lede">공사현황 엑셀과 사진대지 PDF를 넣으면 세대별로 대조해서 확인이 필요한 곳만 동·호·내용으로 정리해요. 파일은 이 브라우저 안에서만 읽고, 어디에도 올라가지 않아요.</p>
+</div></header>
+
+<style>
+.deck{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,6fr);gap:14px}
+.gauge,.feed{background:var(--panel);border:1px solid var(--line);border-radius:6px}
+.gauge{padding:22px;display:flex;flex-direction:column;justify-content:space-between;min-height:300px;position:relative;overflow:hidden}
+.gauge .lab{font-size:14px;color:var(--mute)}
+.gauge .big{font:700 clamp(64px,10vw,120px)/1 "Inter Tight",sans-serif;font-variant-numeric:tabular-nums;margin:8px 0}
+.gauge.alarm .big{color:var(--red)}.gauge.clear .big{color:var(--ok)}
+.gauge .sub{font-size:15px;color:var(--mute)}
+.bar{height:8px;background:var(--soft);border-radius:4px;overflow:hidden;margin-top:14px}
+.bar i{display:block;height:100%;width:0;background:var(--red);transition:width .3s}
+.feed{display:grid;grid-template-rows:auto auto auto 1fr}
+.slot{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:16px 18px;border-bottom:1px solid var(--line)}
+.slot .no{font:600 15px "Inter Tight";width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--ink);color:var(--panel)}
+.slot b{display:block;font-weight:700}
+.slot small{display:block;color:var(--mute);font-size:14px;overflow-wrap:anywhere}
+.slot.drag{background:var(--soft)}
+.pick{border:1px solid var(--ink);background:transparent;color:var(--ink);border-radius:4px;padding:10px 16px;min-height:44px;white-space:nowrap}
+.opts{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center}
+.opts label{display:flex;gap:8px;align-items:center;min-height:44px}
+.opts input{width:20px;height:20px;accent-color:var(--red)}
+.opts small{color:var(--mute);font-size:14px}
+.go{display:flex;gap:10px;padding:16px 18px;align-items:center;flex-wrap:wrap}
+.run{background:var(--red);color:#fff;border:0;border-radius:4px;padding:12px 26px;font-weight:700;min-height:48px}
+.run:disabled{opacity:.45;cursor:default}
+.stop{display:none}.busy .stop{display:inline-block}
+.status{font-size:14px;color:var(--mute);flex:1 1 220px}
+@media(max-width:760px){.deck{grid-template-columns:1fr}.gauge{min-height:220px}}
+</style>
+<section class="band"><div class="wrap deck" id="deck">
+  <div class="gauge" id="gauge" aria-live="polite">
+    <div><div class="lab" id="gLab">대기 중</div>
+      <div class="big num" id="gBig">–</div>
+      <div class="sub" id="gSub">엑셀 1개와 사진대지 PDF를 넣고 검토를 시작하세요.</div></div>
+    <div><div class="bar"><i id="bar"></i></div></div>
+  </div>
+  <div class="feed">
+    <div class="slot" id="slotX">
+      <span class="no">1</span>
+      <div><b>공사현황 엑셀</b><small id="xName">세대별 세부 설치내역 시트가 든 파일 (.xlsx)</small></div>
+      <button class="pick" id="xBtn">엑셀 선택</button>
+      <input type="file" id="xIn" accept=".xlsx,.xlsm" hidden>
+    </div>
+    <div class="slot" id="slotP">
+      <span class="no">2</span>
+      <div><b>사진대지 PDF</b><small id="pName">여러 개를 한 번에 넣어도 돼요. 파일명이나 PDF 상단 단지명으로 시트를 찾아요.</small></div>
+      <button class="pick" id="pBtn">PDF 선택</button>
+      <input type="file" id="pIn" accept=".pdf" multiple hidden>
+    </div>
+    <div class="opts">
+      <label><input type="checkbox" id="optPhoto" checked> 사진까지 정밀 검사</label>
+      <small>사진 위치로 누락을 판정하고, 중복·유사 사진과 호수판 모아보기를 만들어요. 사진 1만 장에 10분 안팎 걸려요. 끄면 사진 칸 글자로 빠르게 대조해요.</small>
+    </div>
+    <div class="go" id="go">
+      <button class="run" id="runBtn" disabled>검토 시작</button>
+      <button class="pick stop" id="stopBtn">중지</button>
+      <span class="status" id="status"></span>
+    </div>
+  </div>
+</div></section>
+
+<style>
+#out{display:none}#out.on{display:block}
+.strip{display:flex;flex-wrap:wrap;gap:8px 28px;padding:0 0 14px;color:var(--mute);font-size:15px}
+.strip b{color:var(--ink);font:600 18px "Inter Tight","Noto Sans KR";margin-right:4px}
+.tabs{display:flex;gap:4px;border-bottom:2px solid var(--ink);overflow-x:auto}
+.tabs button{border:0;background:transparent;color:var(--mute);padding:10px 16px;min-height:44px;border-radius:4px 4px 0 0;white-space:nowrap}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--panel);font-weight:700}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:14px 0}
+.chip{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:6px 14px;min-height:36px;font-size:14px}
+.chip[aria-pressed=true]{border-color:var(--red);background:var(--red);color:#fff}
+.tools .sp{flex:1}
+.pane{background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500;background:var(--soft);position:sticky;top:0}
+td.n{text-align:right;white-space:nowrap}
+td .k{display:inline-block;font-size:13px;font-weight:700;padding:2px 8px;border-radius:3px;background:var(--soft);white-space:nowrap}
+td .k.hot{background:var(--red);color:#fff}
+.hos{font-family:"Inter Tight","Noto Sans KR";font-variant-numeric:tabular-nums}
+.msg{max-width:70ch}
+.empty{padding:40px 20px;text-align:center;color:var(--mute)}
+.scroll{overflow-x:auto;max-height:70vh;overflow-y:auto}
+.bad td{color:var(--red)}
+.note{font-size:14px;color:var(--mute);padding:12px 2px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:calc(6.5em + 12px);text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-6.5em;color:var(--mute);font-size:12px}.stack td:empty{display:none}}
+</style>
+<section class="band" id="out" style="padding-top:0"><div class="wrap">
+  <div class="strip" id="strip"></div>
+  <div class="tabs" role="tablist" id="tabs">
+    <button role="tab" data-t="iss" aria-selected="true">확인 필요</button>
+    <button role="tab" data-t="sum" aria-selected="false">세대별 대조</button>
+    <button role="tab" data-t="plate" aria-selected="false">호수판</button>
+    <button role="tab" data-t="scope" aria-selected="false">검토 범위</button>
+  </div>
+  <div class="tools">
+    <div id="chips" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+    <span class="sp"></span>
+    <button class="pick" id="copyBtn">표 복사</button>
+    <button class="pick" id="xlsBtn">엑셀로 저장</button>
+  </div>
+  <div class="pane" id="pane"></div>
+  <p class="note" id="foot">엑셀 빈칸(미교체)은 정상으로 보고 표시하지 않아요. 시공 사진 안내판의 손글씨 호수는 자동으로 읽지 못하니 「호수판」 탭에서 눈으로 확인하세요.</p>
+</div></section>
+
+<style>
+.plates{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;padding:14px}
+.plates h3{grid-column:1/-1;margin:10px 0 0;font-size:16px}
+.pl{border:1px solid var(--line);border-radius:4px;background:var(--soft);padding:0;overflow:hidden;color:var(--ink);text-align:left}
+.pl img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:#888}
+.pl span{display:block;padding:6px 8px;font:600 14px "Inter Tight","Noto Sans KR"}
+.pl.flag{border:2px solid var(--red)}
+.ov{position:fixed;inset:0;background:rgb(0 0 0/.8);display:none;place-items:center;padding:20px;z-index:9}
+.ov.on{display:grid}.ov img{max-width:min(92vw,900px);max-height:80vh;border-radius:4px}.ov p{color:#fff;text-align:center;font-weight:700}
+</style>
+<div class="ov" id="ov" role="dialog" aria-modal="true"><div><img id="ovImg" alt=""><p id="ovCap"></p></div></div>
+
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<script src="xlsx.core.min.js"></script>
+<script src="pdf.min.js"></script>
+<script src="core.js"></script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const S = { xlsx: null, pdfs: [], res: null, tab: "iss", kind: "전체", stop: false, thumbs: new Map() };
+pdfjsLib.GlobalWorkerOptions.workerSrc = "pdf.worker.min.js";
+let dl = null;
+if (window.claude && window.claude.use) window.claude.use("downloads").then((d) => { dl = d; }).catch(() => {});
+
+function setX(f) { S.xlsx = f; $("xName").textContent = f ? `${f.name} · ${mb(f.size)}` : ""; ready(); }
+function setP(fs) {
+  S.pdfs = [...fs].filter((f) => /\.pdf$/i.test(f.name)).sort((a, b) => a.name.localeCompare(b.name, "ko"));
+  $("pName").textContent = S.pdfs.length ? `${S.pdfs.length}개 · ${mb(S.pdfs.reduce((s, f) => s + f.size, 0))} — ${S.pdfs.map((f) => f.name).join(", ")}` : "";
+  ready();
+}
+const mb = (b) => (b / 1048576).toFixed(b > 1048576 * 10 ? 0 : 1) + "MB";
+const ready = () => { $("runBtn").disabled = !(S.xlsx && S.pdfs.length); };
+$("xBtn").onclick = () => $("xIn").click(); $("pBtn").onclick = () => $("pIn").click();
+$("xIn").onchange = (e) => setX(e.target.files[0]); $("pIn").onchange = (e) => setP(e.target.files);
+for (const [id, fn] of [["slotX", (fs) => { const x = [...fs].find((f) => /\.xls[xm]$/i.test(f.name)); if (x) setX(x); const p = [...fs].filter((f) => /\.pdf$/i.test(f.name)); if (p.length) setP(p); }], ["slotP", (fs) => { const x = [...fs].find((f) => /\.xls[xm]$/i.test(f.name)); if (x) setX(x); if ([...fs].some((f) => /\.pdf$/i.test(f.name))) setP(fs); }]]) {
+  const el = $(id);
+  el.addEventListener("dragover", (e) => { e.preventDefault(); el.classList.add("drag"); });
+  el.addEventListener("dragleave", () => el.classList.remove("drag"));
+  el.addEventListener("drop", (e) => { e.preventDefault(); el.classList.remove("drag"); fn(e.dataTransfer.files); });
+}
+document.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("drop", (e) => { e.preventDefault(); const fs = e.dataTransfer.files; const x = [...fs].find((f) => /\.xls[xm]$/i.test(f.name)); if (x) setX(x); if ([...fs].some((f) => /\.pdf$/i.test(f.name))) setP(fs); });
+
+function gauge(lab, big, sub, cls, pct) {
+  $("gLab").textContent = lab; $("gBig").textContent = big; $("gSub").textContent = sub;
+  $("gauge").className = "gauge" + (cls ? " " + cls : "");
+  if (pct != null) $("bar").style.width = Math.max(0, Math.min(100, pct)) + "%";
+}
+const fmtT = (s) => (s >= 60 ? `${Math.floor(s / 60)}분 ${Math.round(s % 60)}초` : `${Math.round(s)}초`);
+
+async function makeThumb(obj) {
+  const W = obj.width, H = obj.height, d = obj.data;
+  if (!d || !W || !H) return null;
+  const bpp = d.length / (W * H);
+  if (bpp !== 3 && bpp !== 4) return null;
+  const sc = Math.min(1, 360 / Math.max(W, H)), w = Math.round(W * sc), h = Math.round(H * sc);
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const ctx = c.getContext("2d"), id = ctx.createImageData(w, h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const o = (Math.floor(y / sc) * W + Math.floor(x / sc)) * bpp, q = (y * w + x) * 4;
+    id.data[q] = d[o]; id.data[q + 1] = d[o + 1]; id.data[q + 2] = d[o + 2]; id.data[q + 3] = 255;
+  }
+  ctx.putImageData(id, 0, 0);
+  const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.8));
+  return blob ? URL.createObjectURL(blob) : null;
+}
+
+$("stopBtn").onclick = () => { S.stop = true; $("status").textContent = "중지하는 중…"; };
+$("runBtn").onclick = async () => {
+  const photo = $("optPhoto").checked, t0 = performance.now();
+  S.stop = false; $("deck").classList.add("busy"); $("go").classList.add("busy"); $("runBtn").disabled = true;
+  for (const u of S.thumbs.values()) URL.revokeObjectURL(u);
+  S.thumbs = new Map();
+  try {
+    gauge("엑셀 읽는 중", "…", S.xlsx.name, "", 0);
+    const sheets = Review.parseWorkbook(XLSX, new Uint8Array(await S.xlsx.arrayBuffer()));
+    if (!Object.keys(sheets).length) throw new Error("세대별 세부 설치내역 시트를 찾지 못했어요. 3행에 '계' 열이 있는 시트를 읽어요.");
+    const total = S.pdfs.reduce((s, f) => s + f.size, 0); let done = 0, nPages = 0, nImg = 0;
+    const pages = [], fails = [];
+    for (let fi = 0; fi < S.pdfs.length && !S.stop; fi++) {
+      const f = S.pdfs[fi];
+      gauge("PDF 여는 중", `${fi + 1}/${S.pdfs.length}`, f.name, "", (done / total) * 100);
+      const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()), isOffscreenCanvasSupported: false, verbosity: 0 }).promise;
+      const madeThumb = new Set();
+      for (let i = 1; i <= doc.numPages && !S.stop; i++) {
+        let page;
+        try {
+          page = await doc.getPage(i);
+          const r = await Review.analyzePage(pdfjsLib, page, { photos: photo,
+            thumb: (obj, unit) => { const k = unit.join("-"); if (madeThumb.has(k)) return null; madeThumb.add(k); return makeThumb(obj); } });
+          if (r) {
+            r.file = f.name; r.pno = i;
+            r.site = Review.resolveSite(sheets, f.name, r.pageText, `${r.unit[0]}-${r.unit[1]}`);
+            const tk = `${r.site}|${r.unit[0]}-${r.unit[1]}`, th = r.plate[0] && r.plate[0].thumb;
+            if (th) { if (S.thumbs.has(tk)) URL.revokeObjectURL(th); else S.thumbs.set(tk, th); }
+            nImg += r.plate.length + r.body.length;
+            pages.push(r);
+          }
+        } catch (e) { fails.push(`${f.name} ${i}쪽: ${e.message || e}`); }
+        if (page) page.cleanup();
+        nPages++;
+        const pct = ((done + f.size * (i / doc.numPages)) / total) * 100, el = (performance.now() - t0) / 1000;
+        const eta = pct > 2 ? el * (100 - pct) / pct : null;
+        gauge(`${f.name} · ${i}/${doc.numPages}쪽`, `${Math.floor(pct)}%`,
+          `세대 ${new Set(pages.map((p) => p.site + p.unit)).size}개 읽음${photo ? ` · 사진 ${nImg.toLocaleString()}장` : ""}${eta != null ? ` · 남은 시간 약 ${fmtT(eta)}` : ""}`, "", pct);
+        if (i % 4 === 0) await new Promise((r) => setTimeout(r));
+      }
+      await doc.destroy();
+      done += f.size;
+    }
+    gauge("대조 중", "…", "엑셀과 사진대지를 맞춰 보는 중", "", 100);
+    await new Promise((r) => setTimeout(r, 30));
+    const { issues, summary, covered } = Review.compare(sheets, pages);
+    if (photo) issues.push(...Review.photoIssues(pages));
+    for (const m of fails) issues.push(["(읽기 실패)", 0, 0, "PDF 읽기 실패", m]);
+    const grouped = Review.groupIssues(issues);
+    const flagged = new Set(); for (const g of grouped) for (const h of g.hos) flagged.add(`${g.site}|${g.dong}-${h}`);
+    S.res = { grouped, summary, covered, pages: nPages, imgs: nImg, photo, secs: (performance.now() - t0) / 1000, flagged,
+      files: S.pdfs.map((f) => f.name), xlsx: S.xlsx.name, stopped: S.stop, when: new Date() };
+    const n = grouped.length;
+    gauge(S.stop ? "중지됨 · 읽은 데까지 결과" : "검토 완료", String(n), n ? `확인 필요 · 세대 ${summary.length}개 대조` : `확인할 곳이 없어요 · 세대 ${summary.length}개 대조`, n ? "alarm" : "clear", 100);
+    S.kind = "전체"; render(); $("out").classList.add("on");
+    $("status").textContent = `${fmtT(S.res.secs)} 걸림`;
+  } catch (e) {
+    gauge("오류", "!", e.message || String(e), "alarm", 0);
+  } finally {
+    $("deck").classList.remove("busy"); $("go").classList.remove("busy"); ready();
+  }
+};
+
+function render() {
+  const R = S.res; if (!R) return;
+  $("strip").innerHTML = [
+    [R.grouped.length, "건 확인 필요"], [R.summary.length, "세대 대조"], [Object.keys(R.covered).length, "현장"],
+    [R.pages, "쪽"], ...(R.photo ? [[R.imgs.toLocaleString(), "장 사진"]] : []), [fmtT(R.secs), ""]]
+    .map(([a, b]) => `<span><b>${esc(a)}</b>${esc(b)}</span>`).join("");
+  for (const b of $("tabs").children) b.setAttribute("aria-selected", b.dataset.t === S.tab);
+  const kinds = ["전체", ...new Set(R.grouped.map((g) => g.kind))];
+  $("chips").innerHTML = S.tab === "iss" && R.grouped.length ? kinds.map((k) => `<button class="chip" aria-pressed="${k === S.kind}" data-k="${esc(k)}">${esc(k)}${k === "전체" ? ` ${R.grouped.length}` : ` ${R.grouped.filter((g) => g.kind === k).length}`}</button>`).join("") : "";
+  $("copyBtn").style.display = S.tab === "plate" ? "none" : "";
+  const p = $("pane");
+  if (S.tab === "iss") {
+    const rows = R.grouped.filter((g) => S.kind === "전체" || g.kind === S.kind);
+    p.innerHTML = rows.length ? `<div class="scroll"><table class="stack"><thead><tr><th>현장</th><th>동</th><th>호</th><th>구분</th><th>내용</th></tr></thead><tbody>${rows.map((g) =>
+      `<tr><td>${esc(g.site)}</td><td class="num">${esc(g.dong || "")}</td><td class="hos">${esc(g.hos.filter(Boolean).join(", "))}</td><td><span class="k${/누락|불일치|중복/.test(g.kind) ? " hot" : ""}">${esc(g.kind)}</span></td><td class="msg">${esc(g.msg)}</td></tr>`).join("")}</tbody></table></div>`
+      : `<div class="empty">확인이 필요한 곳이 없어요. 수량·합계·상태${R.photo ? "·사진" : ""}이 모두 엑셀과 일치해요.</div>`;
+  } else if (S.tab === "sum") {
+    p.innerHTML = `<div class="scroll"><table class="stack"><thead><tr><th>현장</th><th>동</th><th>호</th><th>형별</th><th>엑셀 상태</th><th>엑셀 계</th><th>사진대지 계</th><th>미교체(사진 없음)</th><th>비고</th></tr></thead><tbody>${R.summary.map((s) =>
+      `<tr class="${R.flagged.has(`${s.site}|${s.dong}-${s.ho}`) ? "bad" : ""}"><td>${esc(s.site)}</td><td class="num">${esc(s.dong)}</td><td class="num">${esc(s.ho)}</td><td>${esc(s.type)}</td><td>${esc(s.status)}</td><td class="n num">${esc(s.xl)}</td><td class="n num">${esc(s.pdf)}</td><td>${esc(s.notDone)}</td><td>${esc(s.note)}</td></tr>`).join("")}</tbody></table></div>`;
+  } else if (S.tab === "plate") {
+    if (!R.photo) { p.innerHTML = `<div class="empty">「사진까지 정밀 검사」를 켜고 검토하면 호수판 사진을 모아 보여줘요.</div>`; return; }
+    const by = {};
+    for (const [k, u] of S.thumbs) { const [site, du] = k.split("|"); (by[site] = by[site] || []).push([du, u]); }
+    const sites = Object.keys(by).filter((s) => s !== "null").sort((a, b) => a.localeCompare(b, "ko"));
+    p.innerHTML = sites.length ? `<div class="plates">${sites.map((site) => `<h3>${esc(site)}</h3>` + by[site]
+      .sort((a, b) => { const [d1, h1] = a[0].split("-").map(Number), [d2, h2] = b[0].split("-").map(Number); return d1 - d2 || h1 - h2; })
+      .map(([du, u]) => { const [d, h] = du.split("-"); return `<button class="pl${R.flagged.has(`${site}|${du}`) ? " flag" : ""}" data-src="${esc(u)}" data-cap="${esc(`${site} ${d}동 ${h}호`)}"><img src="${esc(u)}" alt="${esc(`${d}동 ${h}호 호수판`)}" loading="lazy"><span>${esc(d)}동 ${esc(h)}호</span></button>`; }).join("")).join("")}</div>`
+      : `<div class="empty">호수판 사진을 찾지 못했어요.</div>`;
+  } else {
+    const cov = Object.entries(R.covered).map(([s, ds]) => `<tr><td>${esc(s)}</td><td>${esc([...ds].sort().map((d) => d + "동").join(", "))}</td></tr>`).join("");
+    p.innerHTML = `<div class="scroll"><table><thead><tr><th>항목</th><th>내용</th></tr></thead><tbody>
+      <tr><td>검토 일시</td><td>${esc(R.when.toLocaleString("ko-KR"))}${R.stopped ? " (중간에 중지)" : ""}</td></tr>
+      <tr><td>방식</td><td>${R.photo ? "사진 정밀 검사 (사진 위치·중복·유사)" : "빠른 검사 (사진 칸 글자 기준)"}</td></tr>
+      <tr><td>엑셀</td><td>${esc(R.xlsx)}</td></tr>${cov}
+      ${R.files.map((f) => `<tr><td>PDF</td><td>${esc(f)}</td></tr>`).join("")}</tbody></table></div>`;
+  }
+}
+$("tabs").onclick = (e) => { const b = e.target.closest("button"); if (b) { S.tab = b.dataset.t; render(); } };
+$("chips").onclick = (e) => { const b = e.target.closest("button"); if (b) { S.kind = b.dataset.k; render(); } };
+$("pane").onclick = (e) => { const b = e.target.closest(".pl"); if (b) { $("ovImg").src = b.dataset.src; $("ovCap").textContent = b.dataset.cap; $("ov").classList.add("on"); } };
+$("ov").onclick = () => $("ov").classList.remove("on");
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("ov").classList.remove("on"); });
+
+function tables() {
+  const R = S.res;
+  return {
+    "확인필요": [["현장", "동", "호", "구분", "내용", "세대수"], ...R.grouped.map((g) => [g.site, g.dong, g.hos.join(", "), g.kind, g.msg, g.hos.length])],
+    "세대별 대조": [["현장", "동", "호", "형별", "엑셀 상태", "엑셀 계", "사진대지 계", "미교체(사진 없음)", "비고", "사진대지 위치"],
+      ...R.summary.map((s) => [s.site, s.dong, s.ho, s.type, s.status, s.xl, s.pdf, s.notDone, s.note, s.pages])],
+  };
+}
+$("copyBtn").onclick = async () => {
+  const t = tables()[S.tab === "sum" ? "세대별 대조" : "확인필요"];
+  try { await navigator.clipboard.writeText(t.map((r) => r.map((c) => String(c ?? "").replace(/[\t\n]/g, " ")).join("\t")).join("\n")); $("status").textContent = "표를 복사했어요. 엑셀에 붙여넣으면 돼요."; }
+  catch (e) { $("status").textContent = "복사가 막혀 있어요. 「엑셀로 저장」을 써 주세요."; }
+};
+$("xlsBtn").onclick = async () => {
+  const wb = XLSX.utils.book_new(), T = tables();
+  for (const [n, rows] of Object.entries(T)) {
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws["!cols"] = n === "확인필요" ? [{ wch: 16 }, { wch: 7 }, { wch: 30 }, { wch: 13 }, { wch: 90 }, { wch: 8 }] : [{ wch: 16 }, { wch: 7 }, { wch: 7 }, { wch: 9 }, { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 40 }, { wch: 20 }, { wch: 40 }];
+    XLSX.utils.book_append_sheet(wb, ws, n);
+  }
+  const d = new Date(), name = `사진대지_검토결과_${Object.keys(S.res.covered).join("_").slice(0, 40) || "검토"}_${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}.xlsx`;
+  const buf = XLSX.write(wb, { type: "array", bookType: "xlsx" });
+  if (dl) {
+    try { await dl.save({ filename: name, data: new Blob([buf]) }); $("status").textContent = "저장했어요."; }
+    catch (e) { $("status").textContent = e && e.code === "declined" ? "저장을 취소했어요." : "이 화면에서는 저장할 수 없어요. 「표 복사」를 써 주세요."; }
+  } else {
+    try { XLSX.writeFile(wb, name); } catch (e) { $("status").textContent = "저장이 막혀 있어요. 「표 복사」를 써 주세요."; }
+  }
+};
+}
+</script>
+</body>
+</html>
