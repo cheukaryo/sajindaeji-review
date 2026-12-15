@@ -252,9 +252,9 @@
       if (/^\d+$/.test(t[1]) || /^LED/i.test(t[1])) return;
       let name = t[1], rest = t.slice(2);
       if (rest.length && /^\d+$/.test(rest[0])) { name += " " + rest[0]; rest = rest.slice(1); }
-      const lb = rest.filter((x) => x.length > 1 && /[전후]$/.test(x));
+      const lb = rest.filter((x) => x.length > 1 && /[전후]\d*$/.test(x));
       items.push({ no: +t[0], name, own: rest.filter((x) => !lb.includes(x)), y: r.y,
-        labelBefore: lb.some((x) => x.endsWith("전")), labelAfter: lb.some((x) => x.endsWith("후")),
+        labelBefore: lb.some((x) => /전\d*$/.test(x)), labelAfter: lb.some((x) => /후\d*$/.test(x)),
         photos: [], mode: opts.photos ? "photo" : "label" });
     });
     // 규격: 품목 행과 바로 위·아래 줄(±22pt)에 걸친 글자를 모은다 (예: "LED 10W" / "(벽부)", "LED 50W", "1구")
@@ -267,7 +267,7 @@
         if (r.y <= headerY || r.y < lo || r.y > hi) continue;
         if (r.y === it.y) { parts.push(...it.own); continue; }
         if (itemYs.has(r.y) || /사진대지|호수판/.test(r.text)) continue;
-        parts.push(...r.tokens.filter((x) => !(x.length > 1 && /[전후]$/.test(x))));
+        parts.push(...r.tokens.filter((x) => !(x.length > 1 && /[전후]\d*$/.test(x))));
       }
       it.spec = parts.join(" ").trim() || null;
       delete it.own;
