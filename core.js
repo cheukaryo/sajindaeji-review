@@ -11,7 +11,7 @@
 
   const CATS = [["샹들리에", "거실등"], ["거실", "거실등"], ["안방", "안방등"], ["침실", "침실등"], ["주방", "주방등"],
     ["식탁", "식탁등"], ["복도", "복도등"], ["욕실", "욕실등"], ["현관", "현관등"], ["드레스", "발코니"],
-    ["발코니", "발코니"], ["비상", "비상등"]];
+    ["발코니", "발코니"], ["비상", "비상등"], ["스위치", "스위치"]];
   function category(name) {
     const n = norm(name);
     for (const [k, c] of CATS) if (n.includes(k)) return c;
@@ -27,7 +27,7 @@
   const keyOf = (cat, w, v) => `${cat}|${w == null ? "?" : w}|${v}`;
   function fmtKey(k) {
     const [cat, w, v] = k.split("|");
-    return `${cat} ${w}W${v ? "(" + v + ")" : ""}`;
+    return cat === "스위치" ? `${cat} ${w}구` : `${cat} ${w}W${v ? "(" + v + ")" : ""}`;
   }
 
   /* ───────────── 엑셀 ───────────── */
@@ -39,15 +39,25 @@
       const x = ws[XLSX.utils.encode_cell({ r: r - 1, c: c - 1 })];
       return x ? (x.v === undefined ? null : x.v) : null;
     };
-    let tot = null;
-    for (let c = 1; c <= maxC; c++) if (norm(cell(3, c)) === "계") { tot = c; break; }
-    if (!tot) return null;
+    const tots = [];
+    for (let c = 1; c <= maxC; c++) if (norm(cell(3, c)) === "계") tots.push(c);
+    if (!tots.length) return null;
+    // 첫 '계' 뒤에 품목 묶음(예: 스위치)과 또 하나의 '계'가 바로 이어지면 함께 센다
+    const totList = [tots[0]];
+    for (let i = 1; i < tots.length; i++) {
+      const gap = [];
+      for (let c = totList[totList.length - 1] + 1; c < tots[i]; c++) gap.push(c);
+      const isItems = gap.length && gap.length <= 10 && gap.every((c) => !STATUS_NAMES.includes(norm(cell(4, c))) && norm(cell(3, c)) !== "비고");
+      if (isItems) totList.push(tots[i]); else break;
+    }
+    const tot = totList[totList.length - 1];
     let first = null;
     for (let r = 4; r < 30; r++) if (isNum(cell(r, 2)) && isNum(cell(r, 3))) { first = r; break; }
     if (!first) return null;
     const cols = {};
     let nm = null;
     for (let c = 5; c < tot; c++) {
+      if (totList.includes(c)) { nm = null; continue; }
       nm = cell(3, c) || nm;
       const subs = [];
       for (let r = 4; r < first; r++) {
@@ -85,10 +95,12 @@
           cnt[k] = (cnt[k] || 0) + v;
         }
       }
+      let total = 0, anyTot = false;
+      for (const c of totList) { const v = cell(r, c); if (typeof v === "number") { total += v; anyTot = true; } }
       const st = Object.keys(statusCols).filter((c) => { const v = cell(r, +c); return v != null && v !== "" && v !== 0; })
         .map((c) => statusCols[c]);
       units.set(`${num(d)}-${num(h)}`, {
-        type: cell(r, 4), cnt, total: cell(r, tot), status: st[0] || "",
+        type: cell(r, 4), cnt, total: anyTot ? total : cell(r, totList[0]), status: st[0] || "",
         note: noteCols.map((c) => cell(r, c)).filter((x) => x != null && x !== "").join(" "),
       });
     }
@@ -96,8 +108,11 @@
   }
   function parseWorkbook(XLSX, data) {
     const wb = XLSX.read(data, { type: "array", cellFormula: false, cellHTML: false, cellStyles: false });
-    const sheets = {};
+    const sheets = {}, hidden = new Set();
+    const meta = (wb.Workbook && wb.Workbook.Sheets) || [];
+    wb.SheetNames.forEach((n, i) => { if (meta[i] && meta[i].Hidden) hidden.add(n); });
     for (const n of wb.SheetNames) {
+      if (hidden.has(n)) continue;   // 숨긴 시트(예전 사본·부재세대 리스트 등)는 대조에 쓰지 않음
       try { const s = parseSheet(XLSX, n, wb.Sheets[n]); if (s && s.units.size) sheets[n] = s; } catch (e) { /* 집계표 등 */ }
     }
     return sheets;
@@ -110,7 +125,8 @@
       let score = 0;
       const dj = norm(sh.danji), sn = norm(sh.name);
       if (dj && (t.includes(dj) || f.includes(dj))) score = Math.max(score, dj.length);
-      if (sn && (f.includes(sn) || t.includes(sn))) score = Math.max(score, sn.length);
+      if (sn && f.includes(sn)) score = Math.max(score, 1000 + sn.length);   // 파일명에 시트 이름이 있으면 가장 확실
+      else if (sn && t.includes(sn)) score = Math.max(score, sn.length);
       if (score) cand.push([score, sh]);
     }
     const pool = cand.sort((a, b) => b[0] - a[0]).map((x) => x[1]);
@@ -219,7 +235,7 @@
     const rows = await pageRows(page, vp);
     let unit = null, siteText = "", headerY = null;
     rows.forEach((r, i) => {
-      const m = r.text.match(/(\d{3})\s*동\s*(\d{3,4})\s*호/);
+      const m = r.text.match(/(\d{2,4})\s*동\s*(\d{2,4})\s*호/);
       if (m && !unit) {
         unit = [+m[1], +m[2]];
         const before = r.text.slice(0, m.index).trim();
@@ -236,20 +252,25 @@
       if (/^\d+$/.test(t[1]) || /^LED/i.test(t[1])) return;
       let name = t[1], rest = t.slice(2);
       if (rest.length && /^\d+$/.test(rest[0])) { name += " " + rest[0]; rest = rest.slice(1); }
-      const spec = rest.find((x) => /^LED/i.test(x)) || null;
-      const lb = rest.filter((x) => x !== spec);
-      items.push({ no: +t[0], name, spec, y: r.y, labelBefore: lb.some((x) => x.length > 1 && x.endsWith("전")),
-        labelAfter: lb.some((x) => x.length > 1 && x.endsWith("후")), photos: [], mode: opts.photos ? "photo" : "label" });
+      const lb = rest.filter((x) => x.length > 1 && /[전후]$/.test(x));
+      items.push({ no: +t[0], name, own: rest.filter((x) => !lb.includes(x)), y: r.y,
+        labelBefore: lb.some((x) => x.endsWith("전")), labelAfter: lb.some((x) => x.endsWith("후")),
+        photos: [], mode: opts.photos ? "photo" : "label" });
     });
+    // 규격: 품목 행과 바로 위·아래 줄(±22pt)에 걸친 글자를 모은다 (예: "LED 10W" / "(벽부)", "LED 50W", "1구")
+    const itemYs = new Set(items.map((i) => i.y));
     items.forEach((it, k) => {
-      if (it.spec) return;
       const nxt = k + 1 < items.length ? items[k + 1].y : 1e9, prv = k ? items[k - 1].y : -1e9;
+      const lo = Math.max((prv + it.y) / 2, it.y - 22), hi = Math.min((it.y + nxt) / 2, it.y + 22);
+      const parts = [];
       for (const r of rows) {
-        if (r.y !== it.y && (prv + it.y) / 2 < r.y && r.y < (it.y + nxt) / 2) {
-          const sp = r.tokens.find((x) => /^LED/i.test(x));
-          if (sp) { it.spec = sp; break; }
-        }
+        if (r.y <= headerY || r.y < lo || r.y > hi) continue;
+        if (r.y === it.y) { parts.push(...it.own); continue; }
+        if (itemYs.has(r.y) || /사진대지|호수판/.test(r.text)) continue;
+        parts.push(...r.tokens.filter((x) => !(x.length > 1 && /[전후]$/.test(x))));
       }
+      it.spec = parts.join(" ").trim() || null;
+      delete it.own;
     });
     const res = { unit, siteText, pageText, items, plate: [], body: [], mode: opts.photos ? "photo" : "label" };
     if (!opts.photos) return res;
@@ -350,7 +371,8 @@
       if (!p.site) continue;
       const where = `${p.file} ${p.pno}쪽`;
       for (const im of p.plate) if (im.hash) refs.push({ p, im, plate: true, where, label: "호수판" });
-      for (const im of p.body) if (im.hash) refs.push({ p, im, plate: false, where,
+      // 품목 칸에 들어가지 않은 사진(엑셀 쪽나눔 때 셀 뒤에 가려진 사본 등)은 인쇄에 보이지 않으므로 비교하지 않음
+      for (const im of p.body) if (im.hash && im.item) refs.push({ p, im, plate: false, where,
         label: im.item ? `${im.item.no}.${im.item.name} ${im.side || ""}`.trim() : "사진" });
     }
     const buckets = new Map(), seen = new Set();
