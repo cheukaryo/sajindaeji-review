@@ -375,28 +375,40 @@
       for (const im of p.body) if (im.hash && im.item) refs.push({ p, im, plate: false, where,
         label: im.item ? `${im.item.no}.${im.item.name} ${im.side || ""}`.trim() : "사진" });
     }
-    const buckets = new Map(), seen = new Set();
+    // 사진마다 후보만 따로 모아 비교한다(전체 쌍 목록을 들고 있지 않음 → 사진 수가 많아도 메모리 한도에 걸리지 않음).
+    // 흰 천장·어두운 사진처럼 비슷한 값이 아주 많은 구간(BUCKET_CAP 초과)은 후보 찾기에서 건너뛴다.
+    const BUCKET_CAP = 3000, MAX_HITS = 6;
+    const buckets = new Map(), cand = new Set();
     refs.forEach((r, idx) => {
-      const h = r.im.hash;
+      const h = r.im.hash, keys = [];
+      cand.clear();
       for (let b = 0; b < 16; b++) {
-        const v = (h[b >> 1] >>> ((b & 1) * 16)) & 0xffff, key = b * 65536 + v;
+        const key = b * 65536 + ((h[b >> 1] >>> ((b & 1) * 16)) & 0xffff);
+        keys.push(key);
+        const arr = buckets.get(key);
+        if (arr && arr.length <= BUCKET_CAP) for (const j of arr) cand.add(j);
+      }
+      const hits = [];
+      for (const j of cand) {
+        const a = refs[j], dist = hdist(a.im.hash, h);
+        const sameUnit = a.p.site === r.p.site && a.p.unit[0] === r.p.unit[0] && a.p.unit[1] === r.p.unit[1];
+        if (a.plate || r.plate) {
+          if (!(a.plate && r.plate) || sameUnit || dist > 0) continue;   // 호수판은 다른 세대와 완전히 같을 때만
+        } else if (dist > NEAR_DUP_BITS) continue;
+        hits.push([a, dist, sameUnit]);
+        if (hits.length > MAX_HITS) break;
+      }
+      // 한 사진이 다른 사진 여러 장과 다 비슷하면(흰 천장·까만 화면 등 특징 없는 사진) 재사용으로 보기 어려워 건너뜀
+      if (hits.length <= MAX_HITS) for (const [a, dist, sameUnit] of hits) {
+        const kind = dist === 0 ? "사진 중복" : "유사 사진";
+        const desc = `${a.p.unit[1]}호 ${a.label} (${a.where}) ↔ ${r.p.unit[1]}호 ${r.label} (${r.where})`;
+        const msg = (dist === 0 ? "같은 사진이 여러 칸에 사용됨: " : "거의 같은 사진: ") + desc;
+        issues.push([a.p.site, a.p.unit[0], a.p.unit[1], kind, msg]);
+        if (!sameUnit) issues.push([r.p.site, r.p.unit[0], r.p.unit[1], kind, msg]);
+      }
+      for (const key of keys) {
         let arr = buckets.get(key);
         if (!arr) buckets.set(key, (arr = []));
-        for (const j of arr) {
-          const pk = j * 1e6 + idx;
-          if (seen.has(pk)) continue;
-          seen.add(pk);
-          const a = refs[j], dist = hdist(a.im.hash, h);
-          const sameUnit = a.p.site === r.p.site && a.p.unit[0] === r.p.unit[0] && a.p.unit[1] === r.p.unit[1];
-          if (a.plate || r.plate) {
-            if (!(a.plate && r.plate) || sameUnit || dist > 0) continue;   // 호수판은 다른 세대와 완전히 같을 때만
-          } else if (dist > NEAR_DUP_BITS) continue;
-          const kind = dist === 0 ? "사진 중복" : "유사 사진";
-          const desc = `${a.p.unit[1]}호 ${a.label} (${a.where}) ↔ ${r.p.unit[1]}호 ${r.label} (${r.where})`;
-          const msg = (dist === 0 ? "같은 사진이 여러 칸에 사용됨: " : "거의 같은 사진: ") + desc;
-          issues.push([a.p.site, a.p.unit[0], a.p.unit[1], kind, msg]);
-          if (!sameUnit) issues.push([r.p.site, r.p.unit[0], r.p.unit[1], kind, msg]);
-        }
         arr.push(idx);
       }
     });
